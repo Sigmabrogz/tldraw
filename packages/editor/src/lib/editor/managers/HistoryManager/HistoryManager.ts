@@ -80,6 +80,11 @@ export class HistoryManager<R extends UnknownRecord> {
 	}
 
 	/** @internal */
+	isPaused() {
+		return this.state === HistoryRecorderState.Paused
+	}
+
+	/** @internal */
 	_isInBatch = false
 
 	batch(fn: () => void, opts?: TLHistoryBatchOptions) {

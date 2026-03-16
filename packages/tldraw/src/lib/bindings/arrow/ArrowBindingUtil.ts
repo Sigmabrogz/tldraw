@@ -1,11 +1,19 @@
 import {
+	approximately,
+	arrowBindingMigrations,
+	arrowBindingProps,
 	BindingOnChangeOptions,
 	BindingOnCreateOptions,
 	BindingOnShapeChangeOptions,
 	BindingOnShapeIsolateOptions,
 	BindingUtil,
+	centerOfCircleFromThreePoints,
+	clockwiseAngleDist,
 	Editor,
+	getIndexAbove,
+	getIndexBetween,
 	IndexKey,
+	PI2,
 	TLArrowBinding,
 	TLArrowBindingProps,
 	TLArrowShape,
@@ -14,13 +22,6 @@ import {
 	TLShapeId,
 	TLShapePartial,
 	Vec,
-	approximately,
-	arrowBindingMigrations,
-	arrowBindingProps,
-	assert,
-	getIndexAbove,
-	getIndexBetween,
-	intersectLineSegmentCircle,
 } from '@tldraw/editor'
 import { getArrowInfo } from '../../shapes/arrow/getArrowInfo'
 import { getArrowBindings, removeArrowBinding } from '../../shapes/arrow/shared'
@@ -97,6 +98,8 @@ export class ArrowBindingUtil extends BindingUtil<TLArrowBinding> {
 	override onBeforeIsolateFromShape({
 		binding,
 	}: BindingOnShapeIsolateOptions<TLArrowBinding>): void {
+		if ((this.editor as Editor & { history: { isPaused(): boolean } }).history.isPaused()) return
+
 		const arrow = this.editor.getShape<TLArrowShape>(binding.fromId)
 		if (!arrow) return
 		updateArrowTerminal({
@@ -238,6 +241,7 @@ export function updateArrowTerminal({
 	const startPoint = useHandle ? info.start.handle : info.start.point
 	const endPoint = useHandle ? info.end.handle : info.end.point
 	const point = terminal === 'start' ? startPoint : endPoint
+	const existingPoint = arrow.props[terminal]
 
 	const update = {
 		id: arrow.id,
@@ -248,37 +252,56 @@ export function updateArrowTerminal({
 		},
 	} satisfies TLShapePartial<TLArrowShape>
 
-	// fix up the bend:
+	const shouldUpdateTerminal =
+		!approximately(existingPoint.x, point.x) || !approximately(existingPoint.y, point.y)
+
+	// fix up the bend so the arc shape is preserved with the new terminal position
 	if (info.type === 'arc') {
-		// find the new start/end points of the resulting arrow
 		const newStart = terminal === 'start' ? startPoint : info.start.handle
 		const newEnd = terminal === 'end' ? endPoint : info.end.handle
-		const newMidPoint = Vec.Med(newStart, newEnd)
+		const newDirection = Vec.Sub(newEnd, newStart)
 
-		// intersect a line segment perpendicular to the new arrow with the old arrow arc to
-		// find the new mid-point
-		const lineSegment = Vec.Sub(newStart, newEnd)
-			.per()
-			.uni()
-			.mul(info.handleArc.radius * 2 * Math.sign(arrow.props.bend))
+		if (Vec.Len(newDirection) !== 0) {
+			const newMidPoint = Vec.Med(newStart, newEnd)
+			const newPerpendicular = newDirection.clone().per().uni()
 
-		// find the intersections with the old arrow arc:
-		const intersections = intersectLineSegmentCircle(
-			info.handleArc.center,
-			Vec.Add(newMidPoint, lineSegment),
-			info.handleArc.center,
-			info.handleArc.radius
-		)
+			// find an arc center that passes through both new endpoints
+			// and the other terminal's boundary point (which stays fixed)
+			const preservedPoint = terminal === 'start' ? info.end.point : info.start.point
+			const arcCenter = centerOfCircleFromThreePoints(newStart, newEnd, preservedPoint)
 
-		assert(intersections?.length === 1)
-		const bend = Vec.Dist(newMidPoint, intersections[0]) * Math.sign(arrow.props.bend)
-		// use `approximately` to avoid endless update loops
-		if (!approximately(bend, update.props.bend)) {
-			update.props.bend = bend
+			let nextMiddle = info.middle
+			if (arcCenter) {
+				const isClockwise = arrow.props.bend < 0
+				const aCA = Vec.Angle(arcCenter, newStart)
+				const aCB = Vec.Angle(arcCenter, newEnd)
+				let dAB = clockwiseAngleDist(aCA, aCB)
+				if (!isClockwise) dAB = PI2 - dAB
+
+				nextMiddle = Vec.Add(
+					arcCenter,
+					Vec.FromAngle(aCA + dAB * (0.5 * (isClockwise ? 1 : -1))).mul(
+						Vec.Dist(arcCenter, newStart)
+					)
+				)
+			}
+
+			// bend = signed perpendicular distance from midpoint to arc middle
+			const bend = -(
+				(nextMiddle.x - newMidPoint.x) * newPerpendicular.x +
+				(nextMiddle.y - newMidPoint.y) * newPerpendicular.y
+			)
+
+			// use `approximately` to avoid endless update loops
+			if (!approximately(bend, update.props.bend)) {
+				update.props.bend = bend
+			}
 		}
 	}
 
-	editor.updateShape(update)
+	if (shouldUpdateTerminal || !approximately(update.props.bend, arrow.props.bend)) {
+		editor.updateShape(update)
+	}
 	if (unbind) {
 		removeArrowBinding(editor, arrow, terminal)
 	}
