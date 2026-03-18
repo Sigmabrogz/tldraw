@@ -2035,7 +2035,7 @@ export class HistoryManager<R extends UnknownRecord> {
     // @internal (undocumented)
     _isInBatch: boolean;
     // @internal (undocumented)
-    isPaused(): boolean;
+    isReplaying(): boolean;
     // @internal (undocumented)
     _mark(id: string): void;
     // (undocumented)
