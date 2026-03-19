@@ -3271,22 +3271,27 @@ export class Editor extends EventEmitter<TLEventMap> {
 	}
 
 	/**
-	 * Zoom the camera to fit the current page's content in the viewport.
+	/**
+	 * Zoom the camera to fit the current page's content.
 	 *
 	 * @example
 	 * ```ts
 	 * editor.zoomToFit()
 	 * editor.zoomToFit({ animation: { duration: 200 } })
+	 * editor.zoomToFit({ padding: 40 })
 	 * ```
 	 *
-	 * @param opts - The camera move options.
+	 * @param opts - The camera move options and optional padding.
 	 *
 	 * @public
 	 */
-	zoomToFit(opts?: TLCameraMoveOptions): this {
+	zoomToFit(opts?: TLCameraMoveOptions & { padding?: number }): this {
 		const ids = [...this.getCurrentPageShapeIds()].filter((id) => !this.isShapeHidden(id))
 		if (ids.length <= 0) return this
 		const pageBounds = Box.Common(compact(ids.map((id) => this.getShapePageBounds(id))))
+		this.zoomToBounds(pageBounds, opts?.padding !== undefined ? { ...opts, inset: opts.padding } : opts)
+		return this
+	}
 		this.zoomToBounds(pageBounds, opts)
 		return this
 	}

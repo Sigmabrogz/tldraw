@@ -83,3 +83,14 @@ it('ignores hidden shapes', () => {
 	expect(pageBounds!.maxX).toBeLessThan(1000)
 	expect(pageBounds!.maxY).toBeLessThan(1000)
 })
+
+it('respects the padding option', () => {
+	editor.zoomToFit()
+	const cameraWithoutPadding = { ...editor.getCamera() }
+
+	editor.zoomToFit({ padding: 100 })
+	const cameraWithPadding = { ...editor.getCamera() }
+
+	// A larger padding should result in a smaller zoom value
+	expect(cameraWithPadding.z).toBeLessThan(cameraWithoutPadding.z)
+})
